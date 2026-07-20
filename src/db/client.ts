@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import * as schema from './schema'
 
 const DB_PATH = process.env.TRAMPOJA_DB_PATH || '.data/trampoja.db'
+export { DB_PATH }
 
 // Keep a singleton in dev to avoid file locks on hot reload.
 const globalForDb = globalThis as unknown as {
