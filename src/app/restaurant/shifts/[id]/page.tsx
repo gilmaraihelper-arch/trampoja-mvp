@@ -1,160 +1,172 @@
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
+import { ArrowLeft, Users, Wallet, Calendar, MapPin } from 'lucide-react'
 
 import { RestaurantShell } from '@/components/trampoja/restaurant-shell'
-import { applicantsByShift, restaurantShifts } from '@/mocks/restaurant'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { FavoriteInviteActions } from '@/components/trampoja/favorite-invite-actions'
-import { InviteFavoritesPanel } from '@/components/trampoja/invite-favorites-panel'
-import { InvitesPanel } from '@/components/trampoja/invites-panel'
-import { formatDateTime } from '@/utils/format'
+import { Badge } from '@/components/ui/badge'
 
-type PageProps = {
-  params: Promise<{ id: string }> | { id: string }
-}
+import {
+  getProfileForAuthUser,
+  getShiftById,
+  listApplicationsByShift,
+  shiftRequirements,
+} from '@/db/queries'
+import { tryGetAuthUser } from '@/supabase/helpers'
+import {
+  formatBRL,
+  formatBRLPerHour,
+  formatDateRange,
+} from '@/components/trampoja/format-helpers'
+import { ShiftStatusBadge } from '@/components/trampoja/shift-status-badge'
+import { CandidatesList } from './candidates-list'
 
-export default async function RestaurantShiftDetailPage({ params }: PageProps) {
-  const resolved = await Promise.resolve(params)
-  const { id } = resolved
-  const shift = restaurantShifts.find((s) => s.id === id)
-  if (!shift) return notFound()
+export default async function RestaurantShiftDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const { id } = await params
 
-  const applicants = applicantsByShift[id] ?? []
-  const freelancers = applicants.map((a) => ({
-    id: a.id,
-    name: a.name,
-    rating: Math.round(a.rating * 10),
-    reliability: a.reliability,
-  }))
+  const user = await tryGetAuthUser()
+  if (!user) redirect('/auth/login')
+  const profile = await getProfileForAuthUser(user.id)
+  if (!profile || profile.type !== 'restaurant')
+    redirect('/onboarding/restaurant')
+
+  const shift = await getShiftById(id)
+  if (!shift || shift.restaurantId !== profile.row.id) notFound()
+
+  const apps = await listApplicationsByShift(id)
+  const reqs = shiftRequirements(shift)
+  const pendingCount = apps.filter((a) => a.status === 'pending').length
+  const acceptedCount = apps.filter(
+    (a) => a.status === 'accepted' || a.status === 'hired',
+  ).length
 
   return (
     <RestaurantShell>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            {shift.title}
-          </h1>
-          <p className="text-muted-foreground mt-1 text-sm sm:mt-2 sm:text-base">
-            {shift.neighborhood ?? 'Curitiba'} •{' '}
-            {formatDateTime(shift.startsAt)} → {formatDateTime(shift.endsAt)}
-          </p>
-        </div>
-
-        <Button asChild variant="ghost" className="self-start sm:self-auto">
-          <Link href="/restaurant/shifts">← Voltar</Link>
+      <div className="mb-6 flex items-center justify-between">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/restaurant/shifts">
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Voltar
+          </Link>
         </Button>
+        <ShiftStatusBadge status={shift.status} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_360px]">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Candidatos</CardTitle>
-            <CardDescription>Mock por enquanto.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {applicants.length ? (
-              applicants.map((a) => (
-                <div
-                  key={a.id}
-                  className="flex flex-col gap-4 rounded-lg border p-4 sm:flex-row sm:items-start sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <div className="font-medium">{a.name}</div>
-                    <div className="text-muted-foreground text-sm">
-                      ⭐ {a.rating} • Confiabilidade {a.reliability}%
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {a.skills.slice(0, 3).map((s) => (
-                        <Badge
-                          key={s}
-                          variant="secondary"
-                          className="font-medium"
-                        >
-                          {s}
-                        </Badge>
-                      ))}
-                    </div>
-                    {a.note ? (
-                      <div className="text-muted-foreground mt-2 text-sm">
-                        “{a.note}”
-                      </div>
-                    ) : null}
-                  </div>
+      <div className="grid gap-6 md:grid-cols-3">
+        <div className="space-y-4 md:col-span-2">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight">
+              {shift.title}
+            </h1>
+            <p className="text-muted-foreground mt-1">
+              {shift.role} • {shift.neighborhood}
+            </p>
+          </div>
 
-                  <div className="flex flex-col gap-2 sm:min-w-[180px]">
-                    <div className="flex items-center justify-between sm:justify-end">
-                      <Badge variant="outline">{a.status}</Badge>
-                    </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Card>
+              <CardContent className="pt-6">
+                <p className="text-muted-foreground text-xs">Candidaturas</p>
+                <p className="text-2xl font-semibold">{apps.length}</p>
+                <p className="text-muted-foreground text-xs">
+                  {pendingCount} pendentes
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-6">
+                <p className="text-muted-foreground text-xs">Aprovados</p>
+                <p className="text-2xl font-semibold">{acceptedCount}</p>
+                <p className="text-muted-foreground text-xs">
+                  de {shift.headcount} vagas
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-6">
+                <p className="text-muted-foreground text-xs">Preenchidas</p>
+                <p className="text-2xl font-semibold">
+                  {shift.filled}/{shift.headcount}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
 
-                    <div className="flex gap-2">
-                      <div className="flex-1">
-                        <FavoriteInviteActions
-                          restaurantId="rest_1001"
-                          shiftId={id}
-                          freelancerId={a.id}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button size="sm" disabled>
-                        Aprovar
-                      </Button>
-                      <Button size="sm" variant="outline" disabled>
-                        Rejeitar
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="text-muted-foreground text-sm">
-                Sem candidatos ainda.
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="order-first space-y-6 lg:order-none">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Resumo</CardTitle>
-              <CardDescription>Status e vagas</CardDescription>
+              <CardTitle className="text-base">Candidatos</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span>Status</span>
-                <Badge variant="secondary">{shift.status}</Badge>
+            <CardContent>
+              <CandidatesList shiftId={id} applications={apps as any} />
+            </CardContent>
+          </Card>
+        </div>
+
+        <aside className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Detalhes</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <div className="flex items-center gap-2">
+                <Calendar className="text-muted-foreground h-4 w-4" />
+                <span>{formatDateRange(shift.startsAt, shift.endsAt)}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span>Vagas</span>
-                <span className="font-medium">
-                  {shift.filled}/{shift.headcount}
+              <div className="flex items-center gap-2">
+                <MapPin className="text-muted-foreground h-4 w-4" />
+                <span>{shift.neighborhood}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Users className="text-muted-foreground h-4 w-4" />
+                <span>
+                  {shift.filled}/{shift.headcount} vagas preenchidas
                 </span>
               </div>
+              <div className="flex items-center gap-2">
+                <Wallet className="text-muted-foreground h-4 w-4" />
+                <span>{formatBRLPerHour(shift.payRateCents)}</span>
+              </div>
+              {shift.bonusCents ? (
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-[10px]">
+                    Bônus {formatBRL(shift.bonusCents)}
+                  </Badge>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
-          <InviteFavoritesPanel
-            restaurantId="rest_1001"
-            shiftId={id}
-            freelancers={freelancers}
-          />
+          {reqs.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Requisitos</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                {reqs.map((r) => (
+                  <Badge key={r} variant="outline">
+                    {r}
+                  </Badge>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
-          <InvitesPanel
-            restaurantId="rest_1001"
-            shiftId={id}
-            freelancers={freelancers}
-          />
-        </div>
+          {shift.status === 'open' && acceptedCount >= shift.headcount && (
+            <Card>
+              <CardContent className="pt-6">
+                <p className="text-sm">
+                  Plantão completo. Você pode fechar e iniciar a validação de
+                  check-ins.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+        </aside>
       </div>
     </RestaurantShell>
   )

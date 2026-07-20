@@ -7,17 +7,15 @@ import { EmptyState } from '@/components/trampoja/empty-state'
 import { Store } from 'lucide-react'
 
 import { getProfileForAuthUser, getRestaurantStats } from '@/db/queries'
-import { createClient } from '@/supabase/server'
+import { tryGetAuthUser } from '@/supabase/helpers'
 import { redirect } from 'next/navigation'
 
 export default async function RestaurantHomePage() {
-  const supabase = await createClient()
-  const { data: claims } = await supabase.auth.getClaims()
-  if (!claims?.claims) {
+  const user = await tryGetAuthUser()
+  if (!user) {
     redirect('/auth/login')
   }
-  const authUserId = (claims.claims as any).sub as string
-  const profile = await getProfileForAuthUser(authUserId)
+  const profile = await getProfileForAuthUser(user.id)
 
   if (!profile || profile.type !== 'restaurant') {
     return (

@@ -1,140 +1,211 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { ArrowLeft, Calendar, Clock, MapPin, Users, Wallet } from 'lucide-react'
 
 import { AppShell } from '@/components/trampoja/app-shell'
-import { ApplyButton } from '@/components/trampoja/apply-button'
-import { gigs } from '@/mocks/gigs'
 import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/trampoja/empty-state'
+
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { formatBRL, formatDateTime, estimateTotalPay } from '@/utils/format'
+  getShiftWithRestaurant,
+  getApplicationForFreelancer,
+  getProfileForAuthUser,
+  shiftRequirements,
+} from '@/db/queries'
+import { tryGetAuthUser } from '@/supabase/helpers'
+import {
+  formatBRL,
+  formatBRLPerHour,
+  formatDateRange,
+} from '@/components/trampoja/format-helpers'
+import { ShiftStatusBadge } from '@/components/trampoja/shift-status-badge'
+import { ApplyButton } from './apply-button'
 
-type PageProps = {
+export default async function GigDetailPage({
+  params,
+}: {
   params: Promise<{ id: string }>
-}
-
-export default async function GigDetailPage({ params }: PageProps) {
+}) {
   const { id } = await params
-  const gig = gigs.find((g) => g.id === id)
-  if (!gig) return notFound()
+  const data = await getShiftWithRestaurant(id)
+  if (!data) notFound()
 
-  const total = estimateTotalPay({
-    payPerHour: gig.payPerHour,
-    bonus: gig.bonus,
-    startsAt: gig.startsAt,
-    endsAt: gig.endsAt,
-  })
+  const user = await tryGetAuthUser()
+  const profile = user ? await getProfileForAuthUser(user.id) : null
+
+  const isAuthedAsFreelancer = profile?.type === 'freelancer'
+  const existingApp = isAuthedAsFreelancer
+    ? await getApplicationForFreelancer(id, profile!.row.id)
+    : null
+
+  const reqs = shiftRequirements(data)
+  const hours = Math.max(
+    1,
+    Math.round(
+      (new Date(data.endsAt).getTime() - new Date(data.startsAt).getTime()) /
+        3600000,
+    ),
+  )
+  const totalEstimate = (data.payRateCents * hours) / 100
 
   return (
     <AppShell>
-      <div className="space-y-6">
-        <div className="flex items-center gap-2">
-          <Button asChild variant="ghost" className="px-2">
-            <Link href="/gigs">← Voltar</Link>
-          </Button>
-        </div>
+      <div className="mb-6 flex items-center justify-between">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/gigs">
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Voltar para vagas
+          </Link>
+        </Button>
+        <ShiftStatusBadge status={data.status} />
+      </div>
 
-        <section className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-orange-50 via-background to-emerald-50/60 px-6 py-8 md:px-10">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 opacity-[0.05]"
-            style={{
-              backgroundImage:
-                'linear-gradient(#000 1px, transparent 1px), linear-gradient(90deg, #000 1px, transparent 1px)',
-              backgroundSize: '72px 72px',
-            }}
-          />
-          <div className="relative">
-            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
-              {gig.title}
+      <div className="grid gap-6 md:grid-cols-3">
+        <div className="space-y-4 md:col-span-2">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight">
+              {data.title}
             </h1>
-            <p className="text-muted-foreground mt-2">
-              {gig.restaurantName} •{' '}
-              {gig.neighborhood ? `${gig.neighborhood} • ` : ''}
-              {gig.city}
+            <p className="text-muted-foreground mt-1 text-lg">
+              {data.restaurant.name}
             </p>
           </div>
-        </section>
 
-        <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Detalhes</CardTitle>
-              <CardDescription>
-                O essencial para decidir rápido.
-              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                <Badge variant="secondary">{formatBRL(gig.payPerHour)}/h</Badge>
-                <Badge variant="outline">
-                  Total estimado {formatBRL(total)}
-                </Badge>
-                {gig.bonus ? (
-                  <Badge variant="outline">Bônus {formatBRL(gig.bonus)}</Badge>
-                ) : null}
+            <CardContent className="space-y-3 text-sm">
+              <div className="flex items-center gap-2">
+                <Calendar className="text-muted-foreground h-4 w-4" />
+                <span>{formatDateRange(data.startsAt, data.endsAt)}</span>
               </div>
-
-              <div className="rounded-lg border p-4 text-sm">
-                <div className="text-muted-foreground">Horário</div>
-                <div className="mt-1 font-medium">
-                  {formatDateTime(gig.startsAt)} → {formatDateTime(gig.endsAt)}
+              <div className="flex items-center gap-2">
+                <Clock className="text-muted-foreground h-4 w-4" />
+                <span>{hours}h de trabalho</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <MapPin className="text-muted-foreground h-4 w-4" />
+                <span>
+                  {data.neighborhood}
+                  {data.address ? `, ${data.address}` : ''}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Users className="text-muted-foreground h-4 w-4" />
+                <span>
+                  {data.filled}/{data.headcount} vagas preenchidas
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Wallet className="text-muted-foreground h-4 w-4" />
+                <span>
+                  {formatBRLPerHour(data.payRateCents)} • Total estimado:{' '}
+                  {formatBRL(data.payRateCents * hours)}
+                </span>
+              </div>
+              {data.role && (
+                <div className="pt-2">
+                  <Badge variant="secondary">{data.role}</Badge>
                 </div>
-              </div>
+              )}
+            </CardContent>
+          </Card>
 
-              <div>
-                <div className="text-sm font-medium">Requisitos / tags</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {gig.tags.map((t) => (
-                    <Badge key={t} variant="secondary" className="font-medium">
-                      {t}
-                    </Badge>
-                  ))}
+          {reqs.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Requisitos</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                {reqs.map((r) => (
+                  <Badge key={r} variant="outline">
+                    {r}
+                  </Badge>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {data.description && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Sobre o turno</CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm whitespace-pre-line">
+                {data.description}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        <aside className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Quanto você vai ganhar
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Taxa-hora</span>
+                <span className="font-medium">
+                  {formatBRLPerHour(data.payRateCents)}
+                </span>
+              </div>
+              {data.bonusCents ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Bônus</span>
+                  <span className="font-medium">
+                    {formatBRL(data.bonusCents)}
+                  </span>
                 </div>
-              </div>
-
-              <div className="text-muted-foreground text-sm">
-                Pagamento fora do app (Pix/dinheiro). No MVP real: validação +
-                histórico + política de no-show/cancelamento.
+              ) : null}
+              <div className="flex items-center justify-between border-t pt-2">
+                <span className="font-medium">Total estimado</span>
+                <span className="text-lg font-semibold">
+                  {formatBRL(totalEstimate + (data.bonusCents ?? 0) / 100)}
+                </span>
               </div>
             </CardContent>
           </Card>
 
-          <div className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Candidatura</CardTitle>
-                <CardDescription>
-                  Um clique. Depois evoluímos pra perfil, docs e mensagem.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ApplyButton gigId={gig.id} />
+          <Card>
+            <CardContent className="pt-6">
+              <ApplyButton
+                shiftId={data.id}
+                alreadyApplied={!!existingApp}
+                isAuthedAsFreelancer={isAuthedAsFreelancer}
+              />
+              {existingApp && (
                 <p className="text-muted-foreground mt-3 text-xs">
-                  *Neste preview: salva no navegador. Supabase entra no próximo
-                  bloco.
+                  Status da sua candidatura:{' '}
+                  <strong>{existingApp.status}</strong>
                 </p>
-              </CardContent>
-            </Card>
+              )}
+            </CardContent>
+          </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Dica</CardTitle>
-                <CardDescription>Quer ser chamado mais rápido?</CardDescription>
-              </CardHeader>
-              <CardContent className="text-muted-foreground text-sm">
-                Chegue 10–15 min antes, confirme uniforme e deixe claro sua
-                experiência.
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Sobre o restaurante</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <p className="font-medium">{data.restaurant.name}</p>
+              <p className="text-muted-foreground text-xs">
+                {data.restaurant.neighborhood
+                  ? `${data.restaurant.neighborhood}, `
+                  : ''}
+                {data.restaurant.city}
+              </p>
+              {data.restaurant.description && (
+                <p className="text-sm">{data.restaurant.description}</p>
+              )}
+            </CardContent>
+          </Card>
+        </aside>
       </div>
     </AppShell>
   )

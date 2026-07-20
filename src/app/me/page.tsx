@@ -15,7 +15,7 @@ import {
   shifts,
   getProfileForAuthUser,
 } from '@/db/queries'
-import { createClient } from '@/supabase/server'
+import { tryGetAuthUser } from '@/supabase/helpers'
 import { eq, inArray } from 'drizzle-orm'
 import { redirect } from 'next/navigation'
 import {
@@ -26,15 +26,13 @@ import {
 import { ShiftStatusBadge } from '@/components/trampoja/shift-status-badge'
 
 export default async function MePage() {
-  const supabase = await createClient()
-  const { data: claims } = await supabase.auth.getClaims()
-  if (!claims?.claims) {
+  const user = await tryGetAuthUser()
+  if (!user) {
     redirect('/auth/login')
   }
-  const authUserId = (claims.claims as any).sub as string
 
   // Tentar achar profile do freelancer. Se nao tiver, mostrar onboarding.
-  const profile = await getProfileForAuthUser(authUserId)
+  const profile = await getProfileForAuthUser(user.id)
 
   if (!profile || profile.type !== 'freelancer') {
     return (

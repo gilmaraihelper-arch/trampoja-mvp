@@ -208,15 +208,17 @@ export async function listShiftsByFreelancer(freelancerId: string) {
     .orderBy(desc(shifts.startsAt))
 }
 
-export async function createShift(input: typeof shifts.$inferInsert) {
-  const id = input.id ?? genId('sh')
+export async function createShift(
+  input: Omit<typeof shifts.$inferInsert, 'id' | 'createdAt' | 'updatedAt'>,
+) {
+  const id = genId('sh')
   const now = new Date()
   await db.insert(shifts).values({
     ...input,
     id,
     createdAt: now,
     updatedAt: now,
-  })
+  } as typeof shifts.$inferInsert)
   return id
 }
 
