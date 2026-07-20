@@ -19,10 +19,9 @@
   ],
   "scripts": {
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node scripts/ensure-data-dir.mjs && drizzle-kit migrate", 
+    "db:migrate": "node scripts/ensure-data-dir.mjs && drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "db:seed": "node scripts/seed.mjs",
-
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
