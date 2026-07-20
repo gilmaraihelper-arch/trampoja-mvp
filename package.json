@@ -1,14 +1,18 @@
 {
-  "name": "supa-next-starter",
-  "description": "A production ready Next.js/Supabase starter. ",
-  "version": "1.0.0",
+  "name": "trampoja",
+  "description": "TrampoJá — marketplace freelancer-first de taxas/turnos para restaurantes (foco Curitiba-PR).",
+  "version": "0.1.0",
   "private": true,
-  "author": "Michael Troya <hi@michaeltroya.ca> (@michaeltroya)",
+  "author": "Gilmar <gilmaraihelper-arch@users.noreply.github.com>",
   "license": "MIT",
   "keywords": [
+    "trampoja",
+    "marketplace",
+    "freelancer",
+    "restaurante",
     "nextjs",
-    "starter",
     "supabase",
+    "drizzle",
     "tailwindcss",
     "shadcn",
     "typescript"
