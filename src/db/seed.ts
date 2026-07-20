@@ -49,23 +49,66 @@ export async function ensureSeed() {
     .insert(freelancers)
     .values(fl.map((f) => ({ ...f, createdAt: now, updatedAt: now })))
 
-  await db.insert(shifts).values({
-    id: 'rs_1001',
-    restaurantId: rId,
-    title: 'Garçom — Sexta (jantar)',
-    neighborhood: 'Centro',
-    startsAt: new Date('2026-02-06T20:00:00.000Z'),
-    endsAt: new Date('2026-02-07T02:00:00.000Z'),
-    headcount: 3,
-    filled: 1,
-    status: 'open',
-    payRateCents: 2200,
-    bonusCents: 2500,
-    role: 'Salão',
-    requirements: JSON.stringify(['Uniforme preto', 'Pontualidade']),
-    createdAt: now,
-    updatedAt: now,
-  })
+  await db.insert(shifts).values([
+    {
+      id: 'rs_1001',
+      restaurantId: rId,
+      title: 'Garçom — Sexta (jantar)',
+      role: 'Salão',
+      neighborhood: 'Centro',
+      // Próxima sexta às 20:00
+      startsAt: new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000),
+      endsAt: new Date(
+        now.getTime() + 3 * 24 * 60 * 60 * 1000 + 6 * 60 * 60 * 1000,
+      ),
+      headcount: 3,
+      filled: 1,
+      status: 'open',
+      payRateCents: 2200,
+      bonusCents: 2500,
+      requirements: JSON.stringify(['Uniforme preto', 'Pontualidade']),
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'rs_1002',
+      restaurantId: rId,
+      title: 'Caixa — Domingo (almoço)',
+      role: 'Caixa',
+      neighborhood: 'Batel',
+      startsAt: new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000),
+      endsAt: new Date(
+        now.getTime() + 5 * 24 * 60 * 60 * 1000 + 5 * 60 * 60 * 1000,
+      ),
+      headcount: 1,
+      filled: 0,
+      status: 'open',
+      payRateCents: 2400,
+      bonusCents: 1000,
+      requirements: JSON.stringify(['Boa comunicação', 'Experiência com PDV']),
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'rs_1003',
+      restaurantId: rId,
+      title: 'Bartender — Sábado (noite)',
+      role: 'Bar',
+      neighborhood: 'Água Verde',
+      startsAt: new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000),
+      endsAt: new Date(
+        now.getTime() + 2 * 24 * 60 * 60 * 1000 + 6 * 60 * 60 * 1000,
+      ),
+      headcount: 2,
+      filled: 0,
+      status: 'open',
+      payRateCents: 2600,
+      bonusCents: 3000,
+      requirements: JSON.stringify(['Coquetelaria básica', 'Agilidade']),
+      createdAt: now,
+      updatedAt: now,
+    },
+  ])
 
   // sanity read (no-op)
   await db.select().from(restaurants).where(eq(restaurants.id, rId)).limit(1)
