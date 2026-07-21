@@ -20,6 +20,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm'
+import { unstable_noStore as noStore } from 'next/cache'
 
 import { db } from './client'
 import {
@@ -161,6 +162,9 @@ export async function getShiftWithRestaurant(id: string) {
 }
 
 export async function listOpenShifts(opts?: { city?: string; role?: string }) {
+  // Mark as dynamic because we use new Date() below; Next.js 16 with
+  // cacheComponents requires this for any time-dependent queries.
+  noStore()
   const conds = [eq(shifts.status, 'open'), gt(shifts.startsAt, new Date())]
   if (opts?.role) conds.push(eq(shifts.role, opts.role))
   const rows = await db

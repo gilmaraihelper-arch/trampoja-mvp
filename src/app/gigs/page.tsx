@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { connection } from 'next/server'
 
 import { AppShell } from '@/components/trampoja/app-shell'
 import { ShiftCard } from '@/components/trampoja/shift-card'
@@ -7,6 +8,8 @@ import { listOpenShifts } from '@/db/queries'
 import { Briefcase } from 'lucide-react'
 
 export default async function GigsPage() {
+  // Opt into dynamic rendering (page uses new Date() in listOpenShifts).
+  await connection()
   const shifts = await listOpenShifts({ city: undefined })
 
   return (
