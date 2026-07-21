@@ -23,7 +23,7 @@ import {
   shiftEvents,
   shifts,
 } from '@/db/schema'
-import { db } from '@/db/client'
+import { db, resetSqliteConnection } from '@/db/client'
 
 // Force a separate test DB before any imports of @/db/client.
 // Prefer the path set by vitest.setup.ts (which is unique per worker,
@@ -46,6 +46,11 @@ export function setupTestDb() {
   try {
     rmSync(`${TEST_DB_PATH}-shm`, { force: true })
   } catch {}
+  // Close the cached better-sqlite3 handle so it picks up the new
+  // (just-created) DB file. Without this, the cached handle still
+  // points at the old (deleted) inode and `runMigrations()` fails
+  // with a "disk I/O error" on CI.
+  resetSqliteConnection()
   runMigrations()
 }
 
