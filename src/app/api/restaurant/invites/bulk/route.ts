@@ -4,7 +4,8 @@ import { and, eq, gt, inArray } from 'drizzle-orm'
 
 import { db } from '@/db/client'
 import { ensureDbReady } from '@/db/init'
-import { invites } from '@/db/schema'
+import { invites, shifts } from '@/db/schema'
+import { requireRestaurant } from '@/supabase/api-auth'
 
 function makeId(prefix: string) {
   return `${prefix}_${Math.random().toString(16).slice(2)}_${Date.now()}`
@@ -12,27 +13,46 @@ function makeId(prefix: string) {
 
 export async function POST(req: Request) {
   await ensureDbReady()
+  const auth = await requireRestaurant()
+  if (!auth.ok) return auth.response
 
   const body = (await req.json()) as {
-    restaurantId: string
-    shiftId: string
-    freelancerIds: string[]
+    shiftId?: string
+    freelancerIds?: string[]
   }
-
-  if (!body?.restaurantId || !body?.shiftId || !body?.freelancerIds?.length) {
+  if (!body.shiftId || !body.freelancerIds?.length) {
     return NextResponse.json({ error: 'missing fields' }, { status: 400 })
   }
 
+  // Verify the shift belongs to this restaurant.
+  const shiftRows = await db
+    .select({ id: shifts.id })
+    .from(shifts)
+    .where(
+      and(
+        eq(shifts.id, body.shiftId),
+        eq(shifts.restaurantId, auth.data.restaurant.id),
+      ),
+    )
+    .limit(1)
+  if (!shiftRows.length) {
+    return NextResponse.json(
+      { error: 'shift_not_found_or_not_yours' },
+      { status: 404 },
+    )
+  }
+
+  const restaurantId = auth.data.restaurant.id
+  const shiftId = body.shiftId
   const now = new Date()
   const expiresAt = new Date(now.getTime() + 60 * 60 * 1000)
 
-  // Find already-invited (active) to avoid duplicates
   const existing = await db
     .select({ freelancerId: invites.freelancerId })
     .from(invites)
     .where(
       and(
-        eq(invites.shiftId, body.shiftId),
+        eq(invites.shiftId, shiftId),
         inArray(invites.freelancerId, body.freelancerIds),
         gt(invites.expiresAt, now),
       ),
@@ -55,19 +75,18 @@ export async function POST(req: Request) {
     .values(
       toCreate.map((freelancerId) => ({
         id: makeId('inv'),
-        restaurantId: body.restaurantId,
-        shiftId: body.shiftId,
+        restaurantId,
+        shiftId,
         freelancerId,
         status: 'sent',
         expiresAt,
         createdAt: now,
       })),
     )
-    // If there is already a row (expired/canceled/declined), reuse it.
     .onConflictDoUpdate({
       target: [invites.shiftId, invites.freelancerId],
       set: {
-        restaurantId: body.restaurantId,
+        restaurantId,
         status: 'sent',
         expiresAt,
         createdAt: now,

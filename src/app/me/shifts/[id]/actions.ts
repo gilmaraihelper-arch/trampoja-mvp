@@ -8,8 +8,10 @@ import {
   createReview,
   getApplicationForFreelancer,
   getPaymentForShift,
+  getPaymentForShiftForFreelancer,
   getProfileForAuthUser,
   getShiftById,
+  getShiftEventForFreelancer,
   logShiftEvent,
   updateShiftStatus,
 } from '@/db/queries'
@@ -17,6 +19,9 @@ import { tryGetAuthUser } from '@/supabase/helpers'
 
 // ===========================================================================
 // Check-in / Check-out
+//
+// Idempotent: re-running check-in on the same shift is a no-op. Status
+// guards prevent check-in on cancelled or completed shifts.
 // ===========================================================================
 
 export async function checkInAction(formData: FormData) {
@@ -37,6 +42,23 @@ export async function checkInAction(formData: FormData) {
       ok: false,
       error: 'Você não está contratado (status hired) para esse turno.',
     }
+  }
+  const shift = await getShiftById(shiftId)
+  if (!shift) return { ok: false, error: 'Plantão não encontrado' }
+  if (shift.status !== 'open' && shift.status !== 'in_progress') {
+    return {
+      ok: false,
+      error: `Não é possível fazer check-in com status "${shift.status}"`,
+    }
+  }
+  // Idempotency
+  const existing = await getShiftEventForFreelancer(
+    shiftId,
+    profile.row.id,
+    'check_in',
+  )
+  if (existing) {
+    return { ok: true, alreadyCheckedIn: true }
   }
 
   await logShiftEvent({
@@ -72,6 +94,35 @@ export async function checkOutAction(formData: FormData) {
       error: 'Você não está contratado (status hired) para esse turno.',
     }
   }
+  const shift = await getShiftById(shiftId)
+  if (!shift) return { ok: false, error: 'Plantão não encontrado' }
+  if (shift.status !== 'in_progress') {
+    return {
+      ok: false,
+      error: 'Você precisa fazer check-in antes do check-out',
+    }
+  }
+  // Idempotency
+  const existing = await getShiftEventForFreelancer(
+    shiftId,
+    profile.row.id,
+    'check_out',
+  )
+  if (existing) {
+    return { ok: true, alreadyCheckedOut: true }
+  }
+  // Must have a check-in first
+  const checkIn = await getShiftEventForFreelancer(
+    shiftId,
+    profile.row.id,
+    'check_in',
+  )
+  if (!checkIn) {
+    return {
+      ok: false,
+      error: 'Você precisa fazer check-in antes do check-out',
+    }
+  }
 
   await logShiftEvent({
     shiftId,
@@ -102,9 +153,16 @@ export async function freelancerConfirmPaymentAction(formData: FormData) {
     return { ok: false, error: 'Acesso restrito a freelancers' }
   }
 
-  const existing = await getPaymentForShift(shiftId)
+  // Filter by both shift AND freelancer (IDOR protection).
+  const existing = await getPaymentForShiftForFreelancer(
+    shiftId,
+    profile.row.id,
+  )
   if (!existing) {
-    return { ok: false, error: 'Restaurante ainda não marcou como pago.' }
+    return {
+      ok: false,
+      error: 'Restaurante ainda não marcou como pago, ou pagamento não é seu.',
+    }
   }
   if (existing.status === 'confirmed') {
     return { ok: false, error: 'Pagamento já confirmado.' }
@@ -118,10 +176,6 @@ export async function freelancerConfirmPaymentAction(formData: FormData) {
       ok: false,
       error: 'Aguardando restaurante marcar como pago primeiro.',
     }
-  }
-  // Verify the payment belongs to this freelancer.
-  if (existing.freelancerId !== profile.row.id) {
-    return { ok: false, error: 'Esse pagamento não é seu.' }
   }
 
   await confirmPaymentByFreelancer(shiftId)
@@ -155,7 +209,8 @@ export async function createReviewAction(formData: FormData) {
     redirect(`/me/shifts/${shiftId}?error=payment_not_confirmed`)
   }
 
-  // Derive revieweeId from the shift + the reviewer's role, never trust formData.
+  // Derive revieweeId from the payment record, never trust formData.
+  // Also verify the reviewer is part of the payment (IDOR protection).
   let revieweeId: string
   if (profile.type === 'freelancer') {
     if (payment.freelancerId !== profile.row.id) {

@@ -267,6 +267,56 @@ export async function getApplicationForFreelancer(
   return rows[0] ?? null
 }
 
+export async function getApplicationById(id: string) {
+  const rows = await db
+    .select()
+    .from(applications)
+    .where(eq(applications.id, id))
+    .limit(1)
+  return rows[0] ?? null
+}
+
+export async function getPaymentForShiftForFreelancer(
+  shiftId: string,
+  freelancerId: string,
+) {
+  const rows = await db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.shiftId, shiftId),
+        eq(payments.freelancerId, freelancerId),
+      ),
+    )
+    .limit(1)
+  return rows[0] ?? null
+}
+
+export async function getShiftEventForFreelancer(
+  shiftId: string,
+  freelancerId: string,
+  type:
+    | 'check_in'
+    | 'check_out'
+    | 'no_show'
+    | 'completion_confirmed'
+    | 'cancelled',
+) {
+  const rows = await db
+    .select()
+    .from(shiftEvents)
+    .where(
+      and(
+        eq(shiftEvents.shiftId, shiftId),
+        eq(shiftEvents.freelancerId, freelancerId),
+        eq(shiftEvents.type, type),
+      ),
+    )
+    .limit(1)
+  return rows[0] ?? null
+}
+
 export async function listApplicationsByShift(shiftId: string) {
   const apps = await db
     .select()
