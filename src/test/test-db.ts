@@ -16,6 +16,7 @@ import {
   favorites,
   freelancers,
   invites,
+  messages,
   payments,
   restaurants,
   reviews,
@@ -25,7 +26,13 @@ import {
 import { db } from '@/db/client'
 
 // Force a separate test DB before any imports of @/db/client.
-const TEST_DB_PATH = resolve(process.cwd(), '.data/test.db')
+// Prefer the path set by vitest.setup.ts (which is unique per worker,
+// so per test file in default config) so each file gets its own fresh
+// DB and there's no cross-file pollution.
+const TEST_DB_PATH = resolve(
+  process.cwd(),
+  process.env.TRAMPOJA_DB_PATH ?? './.data/test.db',
+)
 process.env.TRAMPOJA_DB_PATH = TEST_DB_PATH
 
 export function setupTestDb() {
@@ -45,6 +52,7 @@ export function setupTestDb() {
 export function resetDb() {
   // Delete all rows from each table (FK-aware order).
   db.delete(reviews).run()
+  db.delete(messages).run()
   db.delete(payments).run()
   db.delete(shiftEvents).run()
   db.delete(applications).run()

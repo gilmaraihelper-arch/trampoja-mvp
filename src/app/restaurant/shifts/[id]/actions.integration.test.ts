@@ -28,8 +28,10 @@ import { restaurantMarkPaidAction } from '@/app/restaurant/shifts/[id]/payment-a
 import {
   checkInAction,
   checkOutAction,
+  createReviewAction,
   freelancerConfirmPaymentAction,
 } from '@/app/me/shifts/[id]/actions'
+import { sendMessageAction } from '@/app/me/shifts/[id]/chat-actions'
 import {
   getApplicationById,
   getPaymentForShift,
@@ -37,7 +39,13 @@ import {
   markPaidByRestaurant,
 } from '@/db/queries'
 import { db } from '@/db/client'
-import { applications, shifts, payments as paymentsTable } from '@/db/schema'
+import {
+  applications,
+  messages as messagesTable,
+  payments as paymentsTable,
+  reviews as reviewsTable,
+  shifts,
+} from '@/db/schema'
 import { eq } from 'drizzle-orm'
 
 // ---------------------------------------------------------------------------
@@ -441,5 +449,149 @@ describe('freelancerConfirmPaymentAction IDOR', () => {
     expect(r.ok).toBe(true)
     const p = await getPaymentForShift('shift_test')
     expect(p?.status).toBe('confirmed')
+  })
+})
+
+// ===========================================================================
+// sendMessageAction — chat authorization (the round-2 chat bypass fix)
+// ===========================================================================
+
+describe('sendMessageAction (chat authorization)', () => {
+  it('rejects when no auth', async () => {
+    setAuth(null)
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('body', 'olá')
+    await expect(sendMessageAction(fd)).rejects.toThrow(/REDIRECT/)
+    const allMsgs = (db.select().from(messagesTable).all() as any[]).length
+    expect(allMsgs).toBe(0)
+  })
+
+  it('rejects a freelancer who has not applied to the shift (chat bypass fix)', async () => {
+    // auth_FL_OTHER → fr_OTHER, who has NOT applied to shift_test.
+    setAuth('auth_FL_OTHER')
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('body', 'burlando o chat')
+    const r = await sendMessageAction(fd)
+    expect(r.ok).toBe(false)
+    expect((r as any).error).toMatch(/forbidden/)
+    const allMsgs = (db.select().from(messagesTable).all() as any[]).length
+    expect(allMsgs).toBe(0)
+  })
+
+  it('rejects a restaurant that does not own the shift (chat bypass fix)', async () => {
+    setAuth('auth_OTHER') // rest_OTHER, owns no shift
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('body', 'burlando o chat')
+    const r = await sendMessageAction(fd)
+    expect(r.ok).toBe(false)
+    expect((r as any).error).toMatch(/forbidden/)
+    const allMsgs = (db.select().from(messagesTable).all() as any[]).length
+    expect(allMsgs).toBe(0)
+  })
+
+  it('lets the owning restaurant post a message', async () => {
+    setAuth('auth_OWNER')
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('body', 'olá freelancer')
+    const r = await sendMessageAction(fd)
+    expect(r.ok).toBe(true)
+    const msgs = (db.select().from(messagesTable).all() as any[]).filter(
+      (m) => m.shiftId === 'shift_test',
+    )
+    expect(msgs.length).toBe(1)
+    expect(msgs[0].senderId).toBe('rest_test')
+    expect(msgs[0].senderType).toBe('restaurant')
+    expect(msgs[0].body).toBe('olá freelancer')
+  })
+
+  it('lets an applied freelancer post a message', async () => {
+    setAuth('auth_FL') // fr_test, has app_test (pending) on shift_test
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('body', 'tenho interesse')
+    const r = await sendMessageAction(fd)
+    expect(r.ok).toBe(true)
+    const msgs = (db.select().from(messagesTable).all() as any[]).filter(
+      (m) => m.shiftId === 'shift_test',
+    )
+    expect(msgs.length).toBe(1)
+    expect(msgs[0].senderId).toBe('fr_test')
+    expect(msgs[0].senderType).toBe('freelancer')
+  })
+})
+
+// ===========================================================================
+// createReviewAction — revieweeId must be derived from the payment, not the
+// formData (the round-1 revieweeId-from-formData fix)
+// ===========================================================================
+
+describe('createReviewAction (revieweeId from payment, not formData)', () => {
+  // Helper: fully pay a shift as restaurant + confirm as freelancer, so the
+  // action's "payment must be confirmed" guard is satisfied.
+  async function confirmPayment() {
+    db.update(applications)
+      .set({ status: 'hired', decidedAt: new Date(), updatedAt: new Date() })
+      .where(eq(applications.id, 'app_test'))
+      .run()
+    await markPaidByRestaurant(
+      'shift_test',
+      'fr_test',
+      'rest_test',
+      12000,
+      'pix',
+    )
+    setAuth('auth_FL')
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    await freelancerConfirmPaymentAction(fd)
+  }
+
+  it('derives revieweeId from the payment record, ignoring formData', async () => {
+    await confirmPayment()
+    // Now log in as the freelancer and try to post a review where the
+    // formData's revieweeId claims to be ANOTHER restaurant. The action
+    // must derive revieweeId from payment.restaurantId (i.e. rest_test),
+    // not from the formData (which tries to inject rest_OTHER).
+    setAuth('auth_FL')
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('rating', '5')
+    fd.set('comment', 'ótimo')
+    // (The action does not read revieweeId from formData; the assertion
+    // is on the resulting row's revieweeId, which must be rest_test.)
+    const r = await createReviewAction(fd)
+    expect(r.ok).toBe(true)
+    const rows = (db.select().from(reviewsTable).all() as any[]).filter(
+      (rv) => rv.shiftId === 'shift_test',
+    )
+    expect(rows.length).toBe(1)
+    expect(rows[0].reviewerId).toBe('fr_test')
+    expect(rows[0].revieweeId).toBe('rest_test') // derived, NOT from formData
+  })
+
+  it('rejects a review when the payment is not confirmed', async () => {
+    // No confirmPayment() — payment status is still pending_freelancer.
+    setAuth('auth_FL')
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('rating', '5')
+    await expect(createReviewAction(fd)).rejects.toThrow(/REDIRECT/)
+    const rows = (db.select().from(reviewsTable).all() as any[]).length
+    expect(rows).toBe(0)
+  })
+
+  it('rejects an invalid rating', async () => {
+    await confirmPayment()
+    setAuth('auth_FL')
+    const fd = new FormData()
+    fd.set('shiftId', 'shift_test')
+    fd.set('rating', '99')
+    await expect(createReviewAction(fd)).rejects.toThrow(/REDIRECT/)
+    const rows = (db.select().from(reviewsTable).all() as any[]).length
+    expect(rows).toBe(0)
   })
 })

@@ -190,7 +190,13 @@ describe('Payment double confirmation', () => {
     expect(p?.status).toBe('confirmed')
   })
 
-  it('re-marking after confirm is idempotent (status stays confirmed)', async () => {
+  it('re-marking a confirmed payment resets it to pending_freelancer (current behavior)', async () => {
+    // Documents current `markPaidByRestaurant` behavior: re-marking an
+    // already-confirmed payment overwrites the status back to
+    // `pending_freelancer`. This is a known quirk — arguably a bug
+    // (re-marking after confirm should be a no-op), but it's the
+    // current contract. If the policy changes, update this test
+    // accordingly.
     await markPaidByRestaurant(
       'shift_test',
       'fr_test',

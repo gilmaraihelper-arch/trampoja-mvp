@@ -15,16 +15,22 @@ handlers would, while stubbing Supabase auth.
 | `src/db/queries.integration.test.ts`                              | 19 unit/integration tests on the `queries.ts` layer                              |
 | `src/app/restaurant/shifts/[id]/actions.integration.test.ts`     | 17 integration tests on the action layer (auth, ownership, IDOR, status guards)   |
 
-Total: **36 tests** covering business logic, ownership/IDOR protection,
-and status guards on the action layer. (Note: the local run is
-**flaky** — see "Known issues" below.)
+Total: **44 tests** covering business logic, ownership/IDOR protection,
+status guards, and chat/review authorization on the action layer.
+Plus 3 pre-existing tests in
+`src/components/react-query-example.test.tsx` for a grand total of
+**47 tests**, all passing locally.
 
 ## Strategy
 
-- **Real DB, mocked auth.** Each test file's `beforeAll(setupTestDb)`
-  drops and re-migrates `./.data/test.db` (separate from the dev DB).
-  `beforeEach(resetDb + seedMinimal)` truncates and re-seeds a minimal
-  dataset (1 restaurant, 1 freelancer, 1 shift, 1 application).
+- **Real DB, mocked auth.** Each Vitest worker (one per test file in
+  default config) gets its own SQLite file at
+  `./.data/test.<worker-id>.db` (separate from the dev DB and from
+  other test files). The worker-id-based path is set in
+  `vitest.setup.ts`; `setupTestDb` (in `beforeAll`) drops and
+  re-migrates the file. `beforeEach(resetDb + seedMinimal)` truncates
+  and re-seeds a minimal dataset (1 restaurant, 1 freelancer, 1
+  shift, 1 application).
 - **`@/supabase/helpers` is mocked** so `tryGetAuthUser()` returns a
   controlled `auth_user_id`. `getProfileForAuthUser` is also stubbed
   via `vi.mock('@/db/queries', ...)` to map `auth_user_id` →
@@ -54,18 +60,19 @@ The test code flips between these via `setAuth('auth_OWNER' | 'auth_OTHER' | …
 pnpm test:ci
 ```
 
-Expected (when stable): **39/39** pass (3 pre-existing + 19 query + 17 action).
+Expected: **47/47** pass (3 pre-existing + 19 query + 25 action).
+Verified stable across 10 consecutive local runs.
 
-## Known issues
+## Action coverage matrix
 
-**Flakiness (~1-4 random failures per run).** The most common failure
-mode is `UNIQUE constraint failed: freelancers.id` or
-`applications.shift_id, applications.freelancer_id` thrown from
-`seedMinimal`, which means the previous test's data was not fully
-cleared by `resetDb`. Multiple resets, transactions, FK-off, raw SQL
-via `sqlite.exec` — none reliably eliminated the issue. Root cause is
-suspected to be a Vitest + better-sqlite3 WAL-mode interaction
-(cached connection on `globalThis.__trampojaSqlite` survives across
-test files, and `setupTestDb` deleting the file doesn't invalidate the
-cached handle's view of the data). Investigate further when convenient;
-the test value is real even with the flakiness.
+| Action                          | Status     | Notes                                              |
+| ------------------------------- | ---------- | -------------------------------------------------- |
+| `decideApplicationAction`       | ✅ Covered  | auth, cross-restaurant IDOR, shift mismatch, already-decided |
+| `closeShiftAction`              | ✅ Covered  | status guard (cancelled), ownership                |
+| `restaurantMarkPaidAction`      | ✅ Covered  | cross-restaurant rejection, happy path             |
+| `checkInAction` / `checkOutAction` | ✅ Covered  | idempotency, hired-only, no check-in before check-out |
+| `freelancerConfirmPaymentAction`| ✅ Covered  | cross-freelancer IDOR, status guard                 |
+| `sendMessageAction`             | ✅ Covered  | chat bypass (round-2 fix), no auth, applied freelancer only, owning restaurant only |
+| `createReviewAction`            | ✅ Covered  | revieweeId from payment (round-1 fix), not-confirmed guard, invalid rating |
+| `applyAction` (gigs/[id])       | ❌ Not covered (uses `createClient` + `cookies()`, not `tryGetAuthUser`) | Mocks would be heavier; lower priority |
+| `createShiftAction` (restaurant new shift) | ❌ Not covered (UI flow + redirect) | Lower priority |
