@@ -367,14 +367,16 @@ export async function decideApplication(
 // Shift events (check-in / check-out)
 // ---------------------------------------------------------------------------
 
-export async function logShiftEvent(input: typeof shiftEvents.$inferInsert) {
-  const id = input.id ?? genId('ev')
+export async function logShiftEvent(
+  input: Omit<typeof shiftEvents.$inferInsert, 'id' | 'createdAt'>,
+) {
+  const id = genId('ev')
   const now = new Date()
   await db.insert(shiftEvents).values({
     ...input,
     id,
     createdAt: now,
-  })
+  } as typeof shiftEvents.$inferInsert)
   return id
 }
 

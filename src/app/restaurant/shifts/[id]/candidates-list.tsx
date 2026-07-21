@@ -1,12 +1,14 @@
 'use client'
 
 import { useTransition } from 'react'
-import { Check, X, Star } from 'lucide-react'
+import { Check, DollarSign, MessageCircle, Star, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { decideApplicationAction } from './actions'
+import { MarkPaidForm } from './mark-paid-form'
+import { ChatPanel, type ChatMessage } from '@/app/me/shifts/[id]/chat-panel'
 
 interface Application {
   id: string
@@ -43,9 +45,15 @@ const statusBadge: Record<
 export function CandidatesList({
   shiftId,
   applications,
+  payRateCents,
+  chatMessages,
+  myRestaurantId,
 }: {
   shiftId: string
   applications: Application[]
+  payRateCents: number
+  chatMessages: ChatMessage[]
+  myRestaurantId: string
 }) {
   if (applications.length === 0) {
     return (
@@ -61,7 +69,14 @@ export function CandidatesList({
   return (
     <div className="space-y-3">
       {applications.map((a) => (
-        <CandidateRow key={a.id} shiftId={shiftId} application={a} />
+        <CandidateRow
+          key={a.id}
+          shiftId={shiftId}
+          application={a}
+          payRateCents={payRateCents}
+          initialMessages={chatMessages}
+          myRestaurantId={myRestaurantId}
+        />
       ))}
     </div>
   )
@@ -70,14 +85,22 @@ export function CandidatesList({
 function CandidateRow({
   shiftId,
   application,
+  payRateCents,
+  initialMessages,
+  myRestaurantId,
 }: {
   shiftId: string
   application: Application
+  payRateCents: number
+  initialMessages: ChatMessage[]
+  myRestaurantId: string
 }) {
   const [pending, startTransition] = useTransition()
   const f = application.freelancer
   const stars = (f.rating / 10).toFixed(1)
   const isPending = application.status === 'pending'
+  const isHired =
+    application.status === 'hired' || application.status === 'accepted'
   const badge = statusBadge[application.status] ?? {
     label: application.status,
     variant: 'outline' as const,
@@ -143,6 +166,37 @@ function CandidateRow({
             <X className="mr-2 h-4 w-4" />
             Recusar
           </Button>
+        </CardContent>
+      )}
+      {isHired && (
+        <CardContent className="pt-0">
+          <details className="group">
+            <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium">
+              <DollarSign className="mr-1 inline h-3 w-3" />
+              Pagar freelancer
+            </summary>
+            <div className="mt-3">
+              <MarkPaidForm
+                shiftId={shiftId}
+                freelancerId={f.id}
+                defaultAmountCents={payRateCents * 6}
+                defaultMethod="pix"
+              />
+            </div>
+          </details>
+          <details className="group mt-3">
+            <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs font-medium">
+              <MessageCircle className="mr-1 inline h-3 w-3" />
+              Chat
+            </summary>
+            <div className="mt-3">
+              <ChatPanel
+                shiftId={shiftId}
+                meId={myRestaurantId}
+                initialMessages={initialMessages}
+              />
+            </div>
+          </details>
         </CardContent>
       )}
     </Card>

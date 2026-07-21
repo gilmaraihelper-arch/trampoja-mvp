@@ -14,6 +14,9 @@ import {
   shiftRequirements,
 } from '@/db/queries'
 import { tryGetAuthUser } from '@/supabase/helpers'
+import { db } from '@/db/client'
+import { messages } from '@/db/schema'
+import { asc, eq } from 'drizzle-orm'
 import {
   formatBRL,
   formatBRLPerHour,
@@ -21,6 +24,7 @@ import {
 } from '@/components/trampoja/format-helpers'
 import { ShiftStatusBadge } from '@/components/trampoja/shift-status-badge'
 import { CandidatesList } from './candidates-list'
+import type { ChatMessage } from '@/app/me/shifts/[id]/chat-panel'
 
 export default async function RestaurantShiftDetailPage({
   params,
@@ -44,6 +48,20 @@ export default async function RestaurantShiftDetailPage({
   const acceptedCount = apps.filter(
     (a) => a.status === 'accepted' || a.status === 'hired',
   ).length
+
+  // Load chat messages for this shift
+  const chatRows = await db
+    .select()
+    .from(messages)
+    .where(eq(messages.shiftId, id))
+    .orderBy(asc(messages.createdAt))
+  const chatMessages: ChatMessage[] = chatRows.map((m) => ({
+    id: m.id,
+    senderId: m.senderId,
+    senderType: m.senderType as 'freelancer' | 'restaurant',
+    body: m.body,
+    createdAt: new Date(m.createdAt).toISOString(),
+  }))
 
   return (
     <RestaurantShell>
@@ -102,7 +120,13 @@ export default async function RestaurantShiftDetailPage({
               <CardTitle className="text-base">Candidatos</CardTitle>
             </CardHeader>
             <CardContent>
-              <CandidatesList shiftId={id} applications={apps as any} />
+              <CandidatesList
+                shiftId={id}
+                applications={apps as any}
+                payRateCents={shift.payRateCents}
+                chatMessages={chatMessages}
+                myRestaurantId={profile.row.id}
+              />
             </CardContent>
           </Card>
         </div>
