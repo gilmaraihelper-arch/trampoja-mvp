@@ -1,24 +1,27 @@
 {
-  "name": "supa-next-starter",
-  "description": "A production ready Next.js/Supabase starter. ",
-  "version": "1.0.0",
+  "name": "trampoja",
+  "description": "TrampoJá — marketplace freelancer-first de taxas/turnos para restaurantes (foco Curitiba-PR).",
+  "version": "0.1.0",
   "private": true,
-  "author": "Michael Troya <hi@michaeltroya.ca> (@michaeltroya)",
+  "author": "Gilmar <gilmaraihelper-arch@users.noreply.github.com>",
   "license": "MIT",
   "keywords": [
+    "trampoja",
+    "marketplace",
+    "freelancer",
+    "restaurante",
     "nextjs",
-    "starter",
     "supabase",
+    "drizzle",
     "tailwindcss",
     "shadcn",
     "typescript"
   ],
   "scripts": {
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node scripts/ensure-data-dir.mjs && drizzle-kit migrate", 
+    "db:migrate": "node scripts/ensure-data-dir.mjs && drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "db:seed": "node scripts/seed.mjs",
-
+    "db:seed": "tsx scripts/seed.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -82,6 +85,7 @@
     "prettier-plugin-tailwindcss": "^0.7.2",
     "tailwindcss": "4.1.18",
     "tailwindcss-animate": "^1.0.7",
+    "tsx": "^4.23.1",
     "typescript": "5.9.3",
     "vitest": "^2.1.8"
   },

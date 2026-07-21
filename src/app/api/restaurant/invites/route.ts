@@ -4,7 +4,8 @@ import { db } from '@/db/client'
 import { ensureDbReady } from '@/db/init'
 import { and, eq, gt } from 'drizzle-orm'
 
-import { invites } from '@/db/schema'
+import { invites, shifts } from '@/db/schema'
+import { requireRestaurant } from '@/supabase/api-auth'
 
 function makeId(prefix: string) {
   return `${prefix}_${Math.random().toString(16).slice(2)}_${Date.now()}`
@@ -12,16 +13,40 @@ function makeId(prefix: string) {
 
 export async function POST(req: Request) {
   await ensureDbReady()
-  const body = (await req.json()) as {
-    restaurantId: string
-    shiftId: string
-    freelancerId: string
-  }
+  const auth = await requireRestaurant()
+  if (!auth.ok) return auth.response
 
-  if (!body?.restaurantId || !body?.shiftId || !body?.freelancerId) {
+  // The restaurantId is taken from the authenticated profile, NEVER from
+  // the request body — that was the source of the IDOR.
+  const body = (await req.json()) as {
+    shiftId?: string
+    freelancerId?: string
+  }
+  if (!body.shiftId || !body.freelancerId) {
     return NextResponse.json({ error: 'missing fields' }, { status: 400 })
   }
 
+  // Verify the shift belongs to this restaurant.
+  const shiftRows = await db
+    .select({ id: shifts.id })
+    .from(shifts)
+    .where(
+      and(
+        eq(shifts.id, body.shiftId),
+        eq(shifts.restaurantId, auth.data.restaurant.id),
+      ),
+    )
+    .limit(1)
+  if (!shiftRows.length) {
+    return NextResponse.json(
+      { error: 'shift_not_found_or_not_yours' },
+      { status: 404 },
+    )
+  }
+
+  const restaurantId = auth.data.restaurant.id
+  const shiftId = body.shiftId
+  const freelancerId = body.freelancerId
   const now = new Date()
 
   // If there is already an active invite, do nothing.
@@ -30,14 +55,13 @@ export async function POST(req: Request) {
     .from(invites)
     .where(
       and(
-        eq(invites.shiftId, body.shiftId),
-        eq(invites.freelancerId, body.freelancerId),
+        eq(invites.shiftId, shiftId),
+        eq(invites.freelancerId, freelancerId),
         eq(invites.status, 'sent'),
         gt(invites.expiresAt, now),
       ),
     )
     .limit(1)
-
   if (activeExisting.length) {
     return NextResponse.json({ ok: true, alreadyInvited: true })
   }
@@ -47,10 +71,7 @@ export async function POST(req: Request) {
     .select({ id: invites.id, status: invites.status })
     .from(invites)
     .where(
-      and(
-        eq(invites.shiftId, body.shiftId),
-        eq(invites.freelancerId, body.freelancerId),
-      ),
+      and(eq(invites.shiftId, shiftId), eq(invites.freelancerId, freelancerId)),
     )
     .limit(1)
 
@@ -58,39 +79,33 @@ export async function POST(req: Request) {
 
   if (existingAny.length) {
     const row = existingAny[0]
-
-    // If already accepted, do not allow re-inviting (for now).
     if (row.status === 'accepted') {
       return NextResponse.json(
-        { ok: false, error: 'already accepted' },
+        { ok: false, error: 'already_accepted' },
         { status: 409 },
       )
     }
-
     await db
       .update(invites)
       .set({
-        restaurantId: body.restaurantId,
+        restaurantId,
         status: 'sent',
         expiresAt,
         createdAt: now,
       })
       .where(eq(invites.id, row.id))
-
     return NextResponse.json({ ok: true, expiresAt })
   }
 
   const id = makeId('inv')
-
   await db.insert(invites).values({
     id,
-    restaurantId: body.restaurantId,
-    shiftId: body.shiftId,
-    freelancerId: body.freelancerId,
+    restaurantId,
+    shiftId,
+    freelancerId,
     status: 'sent',
     expiresAt,
     createdAt: now,
   })
-
   return NextResponse.json({ ok: true, expiresAt })
 }
