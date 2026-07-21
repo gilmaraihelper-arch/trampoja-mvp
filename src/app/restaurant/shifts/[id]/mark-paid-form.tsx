@@ -21,6 +21,7 @@ export function MarkPaidForm({
   defaultMethod?: 'pix' | 'cash' | 'other'
 }) {
   const [amount, setAmount] = useState((defaultAmountCents / 100).toFixed(2))
+  // Round to 2 decimal places for currency display.
   const [method, setMethod] = useState<string>(defaultMethod)
   const [pending, startTransition] = useTransition()
   const [err, setErr] = useState<string | null>(null)

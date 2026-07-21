@@ -57,6 +57,16 @@ export async function createShiftAction(formData: FormData) {
       `/restaurant/shifts/new?error=${encodeURIComponent('Horário inválido (o fim precisa ser depois do início).')}`,
     )
   }
+  if (startsAt <= new Date()) {
+    redirect(
+      `/restaurant/shifts/new?error=${encodeURIComponent('A data do plantão precisa ser no futuro.')}`,
+    )
+  }
+  if (!Number.isFinite(payReais) || payReais <= 0) {
+    redirect(
+      `/restaurant/shifts/new?error=${encodeURIComponent('Informe um valor de taxa-hora maior que zero.')}`,
+    )
+  }
 
   const supabase = await createClient()
   const { data: claims } = await supabase.auth.getClaims()

@@ -28,7 +28,14 @@ export async function applyAction(formData: FormData) {
     return { ok: false, error: 'Você precisa estar logado como freelancer' }
   }
 
-  await applyToShift(shiftId, profile.row.id, message)
+  try {
+    await applyToShift(shiftId, profile.row.id, message)
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : 'Erro ao se candidatar',
+    }
+  }
   revalidatePath(`/gigs/${shiftId}`)
   revalidatePath('/me/applications')
   return { ok: true }

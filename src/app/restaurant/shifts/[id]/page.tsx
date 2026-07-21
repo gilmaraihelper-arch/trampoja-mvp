@@ -63,6 +63,17 @@ export default async function RestaurantShiftDetailPage({
     createdAt: new Date(m.createdAt).toISOString(),
   }))
 
+  // Compute the default payment amount from the real shift duration.
+  const shiftHours = Math.max(
+    1,
+    Math.round(
+      (new Date(shift.endsAt).getTime() - new Date(shift.startsAt).getTime()) /
+        3600000,
+    ),
+  )
+  const defaultAmountCents =
+    shift.payRateCents * shiftHours + (shift.bonusCents ?? 0)
+
   return (
     <RestaurantShell>
       <div className="mb-6 flex items-center justify-between">
@@ -123,7 +134,7 @@ export default async function RestaurantShiftDetailPage({
               <CandidatesList
                 shiftId={id}
                 applications={apps as any}
-                payRateCents={shift.payRateCents}
+                defaultAmountCents={defaultAmountCents}
                 chatMessages={chatMessages}
                 myRestaurantId={profile.row.id}
               />

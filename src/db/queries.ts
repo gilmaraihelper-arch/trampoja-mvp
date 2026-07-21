@@ -307,6 +307,18 @@ export async function applyToShift(
   freelancerId: string,
   message?: string,
 ) {
+  // Load the shift to verify capacity + status before applying.
+  const shift = await getShiftById(shiftId)
+  if (!shift) {
+    throw new Error('Plantão não encontrado')
+  }
+  if (shift.status !== 'open') {
+    throw new Error('Plantão não está aberto para candidaturas')
+  }
+  if (shift.filled >= shift.headcount) {
+    throw new Error('Plantão já está com todas as vagas preenchidas')
+  }
+
   // Idempotent: if an application exists, return it.
   const existing = await getApplicationForFreelancer(shiftId, freelancerId)
   if (existing) {

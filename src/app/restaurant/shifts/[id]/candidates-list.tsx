@@ -45,13 +45,13 @@ const statusBadge: Record<
 export function CandidatesList({
   shiftId,
   applications,
-  payRateCents,
+  defaultAmountCents,
   chatMessages,
   myRestaurantId,
 }: {
   shiftId: string
   applications: Application[]
-  payRateCents: number
+  defaultAmountCents: number
   chatMessages: ChatMessage[]
   myRestaurantId: string
 }) {
@@ -73,7 +73,7 @@ export function CandidatesList({
           key={a.id}
           shiftId={shiftId}
           application={a}
-          payRateCents={payRateCents}
+          defaultAmountCents={defaultAmountCents}
           initialMessages={chatMessages}
           myRestaurantId={myRestaurantId}
         />
@@ -85,13 +85,13 @@ export function CandidatesList({
 function CandidateRow({
   shiftId,
   application,
-  payRateCents,
+  defaultAmountCents,
   initialMessages,
   myRestaurantId,
 }: {
   shiftId: string
   application: Application
-  payRateCents: number
+  defaultAmountCents: number
   initialMessages: ChatMessage[]
   myRestaurantId: string
 }) {
@@ -179,7 +179,7 @@ function CandidateRow({
               <MarkPaidForm
                 shiftId={shiftId}
                 freelancerId={f.id}
-                defaultAmountCents={payRateCents * 6}
+                defaultAmountCents={defaultAmountCents}
                 defaultMethod="pix"
               />
             </div>

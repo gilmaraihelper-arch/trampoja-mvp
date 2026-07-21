@@ -3,7 +3,11 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
-import { getProfileForAuthUser, markPaidByRestaurant } from '@/db/queries'
+import {
+  getProfileForAuthUser,
+  getShiftById,
+  markPaidByRestaurant,
+} from '@/db/queries'
 import { tryGetAuthUser } from '@/supabase/helpers'
 
 export async function restaurantMarkPaidAction(formData: FormData) {
@@ -24,6 +28,12 @@ export async function restaurantMarkPaidAction(formData: FormData) {
   const profile = await getProfileForAuthUser(user.id)
   if (!profile || profile.type !== 'restaurant') {
     redirect('/auth/login')
+  }
+
+  // Ownership check: this restaurant must own the shift.
+  const shift = await getShiftById(shiftId)
+  if (!shift || shift.restaurantId !== profile.row.id) {
+    redirect(`/restaurant/shifts/${shiftId}?error=not_your_shift`)
   }
 
   await markPaidByRestaurant(

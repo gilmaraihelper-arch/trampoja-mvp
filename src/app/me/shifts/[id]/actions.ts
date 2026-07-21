@@ -9,6 +9,7 @@ import {
   getApplicationForFreelancer,
   getPaymentForShift,
   getProfileForAuthUser,
+  getShiftById,
   logShiftEvent,
   updateShiftStatus,
 } from '@/db/queries'
@@ -31,8 +32,11 @@ export async function checkInAction(formData: FormData) {
     return { ok: false, error: 'Apenas freelancers podem fazer check-in.' }
   }
   const app = await getApplicationForFreelancer(shiftId, profile.row.id)
-  if (!app || (app.status !== 'hired' && app.status !== 'accepted')) {
-    return { ok: false, error: 'Você não está contratado para esse turno.' }
+  if (!app || app.status !== 'hired') {
+    return {
+      ok: false,
+      error: 'Você não está contratado (status hired) para esse turno.',
+    }
   }
 
   await logShiftEvent({
@@ -62,8 +66,11 @@ export async function checkOutAction(formData: FormData) {
     return { ok: false, error: 'Apenas freelancers podem fazer check-out.' }
   }
   const app = await getApplicationForFreelancer(shiftId, profile.row.id)
-  if (!app || (app.status !== 'hired' && app.status !== 'accepted')) {
-    return { ok: false, error: 'Você não está contratado para esse turno.' }
+  if (!app || app.status !== 'hired') {
+    return {
+      ok: false,
+      error: 'Você não está contratado (status hired) para esse turno.',
+    }
   }
 
   await logShiftEvent({
@@ -81,7 +88,7 @@ export async function checkOutAction(formData: FormData) {
 }
 
 // ===========================================================================
-// Payment: freelancer confirms receipt
+// Payment: freelancer confirms receipt (only after restaurant marked paid)
 // ===========================================================================
 
 export async function freelancerConfirmPaymentAction(formData: FormData) {
@@ -105,6 +112,17 @@ export async function freelancerConfirmPaymentAction(formData: FormData) {
   if (existing.status === 'disputed') {
     return { ok: false, error: 'Pagamento em disputa.' }
   }
+  // Correct flow: only the freelancer side of the double confirmation.
+  if (existing.status !== 'pending_freelancer') {
+    return {
+      ok: false,
+      error: 'Aguardando restaurante marcar como pago primeiro.',
+    }
+  }
+  // Verify the payment belongs to this freelancer.
+  if (existing.freelancerId !== profile.row.id) {
+    return { ok: false, error: 'Esse pagamento não é seu.' }
+  }
 
   await confirmPaymentByFreelancer(shiftId)
   revalidatePath(`/me/shifts/${shiftId}`)
@@ -114,15 +132,14 @@ export async function freelancerConfirmPaymentAction(formData: FormData) {
 }
 
 // ===========================================================================
-// Reviews
+// Reviews (only after payment confirmed; revieweeId derived from the shift)
 // ===========================================================================
 
 export async function createReviewAction(formData: FormData) {
   const shiftId = String(formData.get('shiftId') || '')
-  const revieweeId = String(formData.get('revieweeId') || '')
   const rating = parseInt(String(formData.get('rating') || '0'), 10)
   const comment = String(formData.get('comment') || '').trim() || null
-  if (!shiftId || !revieweeId || rating < 1 || rating > 5) {
+  if (!shiftId || rating < 1 || rating > 5) {
     redirect(`/me/shifts/${shiftId}?error=invalid_review`)
   }
 
@@ -133,10 +150,23 @@ export async function createReviewAction(formData: FormData) {
     redirect(`/me/shifts/${shiftId}?error=no_profile`)
   }
 
-  // payment must be confirmed to allow review
   const payment = await getPaymentForShift(shiftId)
   if (!payment || payment.status !== 'confirmed') {
     redirect(`/me/shifts/${shiftId}?error=payment_not_confirmed`)
+  }
+
+  // Derive revieweeId from the shift + the reviewer's role, never trust formData.
+  let revieweeId: string
+  if (profile.type === 'freelancer') {
+    if (payment.freelancerId !== profile.row.id) {
+      redirect(`/me/shifts/${shiftId}?error=not_your_payment`)
+    }
+    revieweeId = payment.restaurantId
+  } else {
+    if (payment.restaurantId !== profile.row.id) {
+      redirect(`/me/shifts/${shiftId}?error=not_your_payment`)
+    }
+    revieweeId = payment.freelancerId
   }
 
   const reviewerType =
