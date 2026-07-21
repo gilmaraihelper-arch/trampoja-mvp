@@ -1,26 +1,57 @@
 import Link from 'next/link'
 
 import { RestaurantShell } from '@/components/trampoja/restaurant-shell'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { restaurant, restaurantShifts } from '@/mocks/restaurant'
+import { EmptyState } from '@/components/trampoja/empty-state'
+import { Store } from 'lucide-react'
 
-export default function RestaurantHomePage() {
-  const open = restaurantShifts.filter((s) => s.status === 'open').length
-  const pending = restaurantShifts.filter(
-    (s) => s.filled < s.headcount && s.status === 'open',
-  ).length
+import { getProfileForAuthUser, getRestaurantStats } from '@/db/queries'
+import { tryGetAuthUser } from '@/supabase/helpers'
+import { redirect } from 'next/navigation'
+
+export default async function RestaurantHomePage() {
+  const user = await tryGetAuthUser()
+  if (!user) {
+    redirect('/auth/login')
+  }
+  const profile = await getProfileForAuthUser(user.id)
+
+  if (!profile || profile.type !== 'restaurant') {
+    return (
+      <RestaurantShell>
+        <div className="flex flex-col gap-6">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight">
+              Painel do restaurante
+            </h1>
+            <p className="text-muted-foreground mt-2">
+              {profile?.type === 'freelancer'
+                ? 'Você está logado como freelancer. Use o menu para ir ao seu painel.'
+                : 'Complete o perfil do seu restaurante para começar a publicar plantões.'}
+            </p>
+          </div>
+          {!profile && (
+            <EmptyState
+              icon={Store}
+              title="Bem-vindo!"
+              description="Crie o perfil do seu restaurante em 2 minutos. CNPJ, endereço, tipo de cozinha — só o básico."
+              actionHref="/onboarding/restaurant"
+              actionLabel="Completar perfil do restaurante"
+            />
+          )}
+        </div>
+      </RestaurantShell>
+    )
+  }
+
+  const r = profile.row
+  const stats = await getRestaurantStats(r.id)
 
   return (
     <RestaurantShell>
       <div className="grid gap-10 lg:grid-cols-[1.1fr_.9fr] lg:items-start">
-        <section className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-orange-50 via-background to-emerald-50/60 px-6 py-8 md:px-10">
+        <section className="via-background relative overflow-hidden rounded-3xl border bg-gradient-to-br from-orange-50 to-emerald-50/60 px-6 py-8 md:px-10">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 opacity-[0.05]"
@@ -33,11 +64,12 @@ export default function RestaurantHomePage() {
 
           <div className="relative">
             <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
-              Restaurante — {restaurant.name}
+              {r.name}
             </h1>
             <p className="text-muted-foreground mt-2 max-w-2xl">
-              Painel do MVP para publicar plantões, avaliar candidatos e validar
-              pagamentos.
+              {r.neighborhood ? `${r.neighborhood}, ` : ''}
+              {r.city}
+              {r.description ? ` — ${r.description}` : ''}
             </p>
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
@@ -54,22 +86,23 @@ export default function RestaurantHomePage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Resumo</CardTitle>
-            <CardDescription>
-              Mock por enquanto (Supabase entra depois da manutenção).
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div className="flex items-center justify-between">
               <span>Plantões abertos</span>
-              <span className="font-medium">{open}</span>
+              <span className="font-medium">{stats.open}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span>Vagas pendentes (abertas)</span>
-              <span className="font-medium">{pending}</span>
+              <span>Em andamento</span>
+              <span className="font-medium">{stats.inProgress}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span>Cidade</span>
-              <span className="font-medium">{restaurant.city}</span>
+              <span>Concluídos</span>
+              <span className="font-medium">{stats.completed}</span>
+            </div>
+            <div className="flex items-center justify-between border-t pt-3">
+              <span className="font-medium">Total</span>
+              <span className="font-semibold">{stats.total}</span>
             </div>
           </CardContent>
         </Card>

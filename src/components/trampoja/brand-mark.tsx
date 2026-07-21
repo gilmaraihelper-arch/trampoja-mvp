@@ -13,7 +13,7 @@ export function BrandMark({ href = '/', className, asText }: Props) {
   const Mark = (
     <span className={cn('text-2xl font-bold tracking-tight', className)}>
       <span className="text-primary">tramp</span>
-      <span className="text-secondary">oja</span>
+      <span className="text-foreground">oja</span>
     </span>
   )
 
